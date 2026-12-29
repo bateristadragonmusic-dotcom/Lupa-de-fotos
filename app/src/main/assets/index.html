@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lupa de fotos</title>
+<meta name="claude:search" content="Visor de fotos con zoom. Eliges una imagen de tu dispositivo, la acercas pellizcando con dos dedos, la mueves arrastrando y con doble toque alternas el zoom.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f4f2;--fg:#1c1c1e;--card:#fff;--ac:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f2f2f2;--card:#222226;--ac:#60a5fa}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+button,label{font:inherit;min-height:44px;min-width:44px;padding:0 16px;border:0;border-radius:12px;background:var(--card);color:var(--fg);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;user-select:none}
+#img{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;pointer-events:none}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
+nav{display:flex;gap:8px;justify-content:center;align-items:center;padding:12px}
+nav label{background:var(--ac);color:#fff}
+#pct{min-width:56px;text-align:center}
+#msg{flex-direction:column;gap:20px}
+#msg[hidden]{display:none}
+#add{width:96px;height:96px;border-radius:50%;background:var(--ac);color:#fff;font-size:56px;line-height:1;padding:0}
+nav[hidden]{display:none}
+</style>
+<main id="stage"><div id="msg"><label for="file" id="add" aria-label="Agregar foto">+</label><span id="txt">Toca + para elegir una foto de tu teléfono.<br>Tu imagen no se sube a ningún lado.</span></div><img id="img" alt="Foto elegida" hidden></main>
+<nav hidden>
+<label>Elegir foto<input id="file" type="file" accept="image/*" hidden></label>
+<button id="out" aria-label="Alejar">−</button><span id="pct">100%</span><button id="in" aria-label="Acercar">+</button>
+<button id="reset">Ajustar</button>
+</nav>
+<script>
+const $=id=>document.getElementById(id),stage=$('stage'),img=$('img'),pts=new Map();
+let s=1,x=0,y=0,fit=1,url,lastTap=0,moved=false,start;
+function draw(){
+  const w=img.naturalWidth*s,h=img.naturalHeight*s,W=stage.clientWidth,H=stage.clientHeight;
+  x=w<=W?(W-w)/2:Math.min(0,Math.max(W-w,x));
+  y=h<=H?(H-h)/2:Math.min(0,Math.max(H-h,y));
+  img.style.transform=`translate(${x}px,${y}px) scale(${s})`;
+  $('pct').textContent=Math.round(s/fit*100)+'%';
+}
+function zoom(f,cx=stage.clientWidth/2,cy=stage.clientHeight/2){
+  if(img.hidden)return;
+  const n=Math.min(fit*50,Math.max(fit,s*f));
+  x=cx-(cx-x)*n/s;y=cy-(cy-y)*n/s;s=n;draw();
+}
+function reset(){
+  if(img.hidden)return;
+  fit=Math.min(stage.clientWidth/img.naturalWidth,stage.clientHeight/img.naturalHeight);
+  s=fit;x=y=0;draw();
+}
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(url)URL.revokeObjectURL(url);
+  url=URL.createObjectURL(f);
+  img.onload=()=>{img.hidden=false;$('msg').hidden=true;document.querySelector('nav').hidden=false;reset()};
+  img.onerror=()=>{img.hidden=true;$('msg').hidden=false;$('txt').textContent='No pude abrir esa imagen. Toca + y prueba con JPG o PNG.'};
+  img.src=url;
+};
+const pos=e=>{const r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+const two=()=>{const[a,b]=[...pts.values()];return{d:Math.hypot(a.x-b.x,a.y-b.y),x:(a.x+b.x)/2,y:(a.y+b.y)/2}};
+stage.onpointerdown=e=>{
+  if(img.hidden)return;
+  stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,pos(e));
+  if(pts.size===1){start=pos(e);moved=false}else moved=true;
+};
+stage.onpointermove=e=>{
+  if(!pts.has(e.pointerId)||img.hidden)return;
+  const p=pos(e),old=pts.get(e.pointerId),before=pts.size===2?two():null;
+  pts.set(e.pointerId,p);
+  if(Math.hypot(p.x-start.x,p.y-start.y)>8)moved=true;
+  if(before){const now=two();x+=now.x-before.x;y+=now.y-before.y;zoom(now.d/(before.d||1),now.x,now.y)}
+  else if(pts.size===1){x+=p.x-old.x;y+=p.y-old.y;draw()}
+};
+stage.onpointerup=e=>{
+  pts.delete(e.pointerId);
+  if(pts.size||moved)return;
+  const t=Date.now(),p=pos(e);
+  if(t-lastTap<300){s>fit*1.05?reset():zoom(3,p.x,p.y);lastTap=0}else lastTap=t;
+};
+stage.onpointercancel=e=>pts.delete(e.pointerId);
+stage.addEventListener('wheel',e=>{e.preventDefault();const p=pos(e);zoom(Math.exp(-e.deltaY*.002),p.x,p.y)},{passive:false});
+$('in').onclick=()=>zoom(1.5);
+$('out').onclick=()=>zoom(1/1.5);
+$('reset').onclick=reset;
+addEventListener('resize',reset);
+</script>
+</body>
+</html>
